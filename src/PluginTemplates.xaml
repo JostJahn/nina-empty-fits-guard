@@ -1,0 +1,8 @@
+<ResourceDictionary x:Class="NinaEmptyFits.PluginTemplates"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:NinaEmptyFits">
+    <DataTemplate x:Key="Empty FITS Guard_Options">
+        <local:PluginOptions />
+    </DataTemplate>
+</ResourceDictionary>

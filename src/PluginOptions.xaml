@@ -1,0 +1,110 @@
+<UserControl x:Class="NinaEmptyFits.PluginOptions"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/NinaEmptyFits;component/ButtonLabels.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style TargetType="ToolTip">
+                <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                <Setter Property="Padding" Value="8" />
+                <Setter Property="MaxWidth" Value="380" />
+                <Setter Property="ContentTemplate">
+                    <Setter.Value>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel Margin="12" MaxWidth="720" HorizontalAlignment="Left">
+        <DockPanel HorizontalAlignment="Left">
+            <Label Target="{Binding ElementName=EnabledCheck}" Content="Check saved FITS LIGHT frames" />
+            <CheckBox x:Name="EnabledCheck" VerticalAlignment="Center"
+                AutomationProperties.Name="Check saved FITS LIGHT frames"
+                ToolTip="Analyze new FITS LIGHT frames after N.I.N.A. saves them. Turn this off to pause the plugin." />
+        </DockPanel>
+        <Grid Margin="0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Label Grid.Row="0" Target="{Binding ElementName=ActionBox}" Content="When too few stars are found" />
+            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ActionBox" Margin="0,3" SelectionChanged="ActionChanged"
+                ToolTip="Report and keep leaves the file in place. Move uses the destination below. Permanently delete removes the file without using the Recycle Bin.">
+                <ComboBoxItem Content="Report and keep" />
+                <ComboBoxItem Content="Move" />
+                <ComboBoxItem Content="Permanently delete" />
+            </ComboBox>
+            <Label Grid.Row="1" Target="{Binding ElementName=DestinationBox}" Content="Destination folder" />
+            <DockPanel Grid.Row="1" Grid.Column="1" x:Name="DestinationPanel" ToolTipService.ShowOnDisabled="True"
+                ToolTip="In Move mode, this existing folder receives rejected FITS files. Use a folder outside the capture directory.">
+                <Button DockPanel.Dock="Right" Margin="8,3,0,3" Click="Browse"
+                    ToolTip="Choose an existing folder for rejected FITS files.">
+                    <TextBlock Text="Browse…" Style="{StaticResource PluginButtonLabel}" />
+                </Button>
+                <TextBox x:Name="DestinationBox" MinWidth="200" Margin="0,3" ToolTipService.ShowOnDisabled="True"
+                    ToolTip="Enter the full path of the folder where rejected FITS files will be moved." />
+            </DockPanel>
+            <Label Grid.Row="2" Target="{Binding ElementName=DarkCheck}" Content="Mark as DARK" />
+            <CheckBox Grid.Row="2" Grid.Column="1" x:Name="DarkCheck"
+                HorizontalAlignment="Left" VerticalAlignment="Center" ToolTipService.ShowOnDisabled="True"
+                AutomationProperties.Name="Mark moved FITS files as DARK"
+                ToolTip="In Move mode, add _DARK to the filename and set IMAGETYP to DARK in the FITS header. Pixel values are preserved." />
+            <Label Grid.Row="3" Target="{Binding ElementName=StarCount}" Content="Minimum star count" />
+            <TextBox Grid.Row="3" Grid.Column="1" x:Name="StarCount" MinWidth="90" Margin="0,3"
+                ToolTip="Number of stars that must pass the HFR limits to keep a LIGHT frame. Enter a whole number from 1 to 10,000." />
+            <Label Grid.Row="4" Target="{Binding ElementName=SensitivityBox}" Content="Sensitivity" />
+            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="SensitivityBox" Margin="0,3"
+                ToolTip="Higher sensitivity can detect more faint stars and may take longer. This setting applies to the built-in N.I.N.A. star detector.">
+                <ComboBoxItem Content="Normal" />
+                <ComboBoxItem Content="High" />
+                <ComboBoxItem Content="Highest" />
+            </ComboBox>
+            <Label Grid.Row="5" Target="{Binding ElementName=NoiseBox}" Content="Noise reduction" />
+            <ComboBox Grid.Row="5" Grid.Column="1" x:Name="NoiseBox" Margin="0,3"
+                ToolTip="Filter noise before detecting stars. Stronger filtering may suppress very small or faint stars.">
+                <ComboBoxItem Content="Off" />
+                <ComboBoxItem Content="Median" />
+                <ComboBoxItem Content="Normal" />
+                <ComboBoxItem Content="High" />
+                <ComboBoxItem Content="Highest" />
+            </ComboBox>
+            <Label Grid.Row="6" Target="{Binding ElementName=MinHfr}" Content="Minimum HFR (pixels)" />
+            <TextBox Grid.Row="6" Grid.Column="1" x:Name="MinHfr" MinWidth="90" Margin="0,3"
+                ToolTip="Smallest accepted stellar half-flux radius in pixels. Raise this limit to exclude unusually small detections. Use 0 for no lower cutoff." />
+            <Label Grid.Row="7" Target="{Binding ElementName=MaxHfr}" Content="Maximum HFR (pixels)" />
+            <TextBox Grid.Row="7" Grid.Column="1" x:Name="MaxHfr" MinWidth="90" Margin="0,3"
+                ToolTip="Largest accepted stellar half-flux radius in pixels. Smaller limits exclude broad detections. This value must be at least the minimum HFR." />
+        </Grid>
+        <TextBlock TextWrapping="Wrap" Margin="0,0,0,10"
+            Text="Before using a file marked DARK for calibration, verify that it is suitable as a dark frame." />
+        <StackPanel Orientation="Horizontal">
+            <Button Click="ApplySettings"
+                ToolTip="Save these settings for the active N.I.N.A. profile.">
+                <TextBlock Text="Save settings" Style="{StaticResource PluginButtonLabel}" />
+            </Button>
+            <Button Margin="8,0,0,0" Click="OpenHistory"
+                ToolTip="Search recent FITS decisions or view totals for older frames.">
+                <TextBlock Text="View history" Style="{StaticResource PluginButtonLabel}" />
+            </Button>
+        </StackPanel>
+        <TextBlock x:Name="Feedback" Margin="0,8,0,0" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding LastResult}" Margin="0,8,0,0" TextWrapping="Wrap" />
+    </StackPanel>
+</UserControl>

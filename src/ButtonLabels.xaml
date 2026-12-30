@@ -1,0 +1,17 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:NinaEmptyFits">
+    <local:ButtonTextBrushConverter x:Key="ButtonTextBrush" />
+    <Style x:Key="PluginButtonLabel" TargetType="TextBlock">
+        <Setter Property="Tag" Value="{DynamicResource ButtonForegroundBrush}" />
+        <Setter Property="Foreground">
+            <Setter.Value>
+                <MultiBinding Converter="{StaticResource ButtonTextBrush}">
+                    <Binding Path="Tag.Color" RelativeSource="{RelativeSource Self}" />
+                    <Binding Path="Background.Color"
+                        RelativeSource="{RelativeSource AncestorType={x:Type Button}}" />
+                </MultiBinding>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>
