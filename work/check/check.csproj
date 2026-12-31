@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/NinaEmptyFits.csproj" />
+    <Compile Include="../../src/FitsPath.cs;../../src/FitsImage.cs;../../src/RejectedFile.cs;../../src/Settings.cs;../../src/GlobalUsings.cs;../../src/SourceFile.cs;../../src/FrameHistory.cs" />
+  </ItemGroup>
+</Project>

@@ -16,4 +16,3 @@ internal sealed record Settings(
         MinimumHfr >= 0 && MaximumHfr >= MinimumHfr &&
         (Action != RejectionAction.Move || (!string.IsNullOrWhiteSpace(Destination) && Path.IsPathFullyQualified(Destination)));
 }
-

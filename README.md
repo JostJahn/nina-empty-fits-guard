@@ -16,7 +16,7 @@ can save bandwidth and avoid unnecessary uploads.
    `%LOCALAPPDATA%\NINA\Plugins\3.0.0\EmptyFitsGuard\NinaEmptyFits.dll`.
    N.I.N.A. 3.2.0.9001 uses the `3.0.0` plugin directory.
 3. Start N.I.N.A. and open **Plugins → Installed → Empty FITS Guard**.
-   Confirm version **0.1.2.2**. Select **Report and keep** and click
+   Confirm version **0.1.3.0**. Select **Report and keep** and click
    **Save settings**. Settings are saved for the active N.I.N.A. profile.
 
 ## Frame checks
@@ -58,6 +58,9 @@ that the final outcome was not recorded, for example after interruption.
 
 - **Report and keep** is the default action.
 - **Move** verifies the destination copy before removing the source.
+  The destination is checked by the worker when needed. A failed transfer
+  keeps the original. SHA-256 covers the final file, including DARK edits.
+  Destination timestamps are preserved where the file system allows.
   If a name is taken, the plugin appends a numbered suffix.
 - **Mark as DARK** adds `_DARK` to the filename, sets `IMAGETYP = 'DARK'`
   and updates the FITS checksums. Pixel values are preserved. Verify that
@@ -82,10 +85,20 @@ The archive contains the plugin DLL, license and this README. N.I.N.A.
 supplies the runtime dependencies. Two transitive N.I.N.A. dependencies
 produce build warnings because they target .NET Framework.
 
-For catalog submission, host the source and archive, generate an official
-manifest with the release URLs and archive SHA-256, validate it against
-the repository schema and submit a pull request. The permanent plugin
-identifier is defined in `src/AssemblyInfo.cs`.
+GitHub Actions builds from the version tag, checks the assembly version
+and source commit, and publishes both the DLL and the manual ZIP. Use
+only the released DLL and its SHA-256 for catalog submissions.
+
+To run the regression suite on Windows with N.I.N.A. installed, use
+`dotnet run -c Release --project work/check/check.csproj -- "<NINA folder>\External\x64"`
+from the repository root. Optional arguments are a FITS LIGHT with real stars
+and a writable SMB scratch directory. The tests use disposable copies.
+DARK editing requires local temporary space for one frame and an ASCII
+temporary path or a usable short alias. If unavailable, the source is kept.
+
+The history and N.I.N.A. logs may include local paths. No images are
+uploaded by this plugin. OpenAI Codex contributed to development, tests,
+documentation and release preparation. Jost Jahn maintains the plugin.
 
 - [N.I.N.A. plugin documentation](https://nighttime-imaging.eu/docs/develop/site/contributing/plugins.html)
 - [Official plugin manifest repository](https://github.com/isbeorn/nina.plugin.manifests)

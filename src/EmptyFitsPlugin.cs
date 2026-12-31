@@ -1,6 +1,6 @@
+using System.Globalization;
 using System.ComponentModel;
 using System.ComponentModel.Composition;
-using System.Globalization;
 using System.Text.Json;
 using System.Threading.Channels;
 using System.Windows;
@@ -21,7 +21,7 @@ namespace NinaEmptyFits;
 [Export(typeof(IPluginManifest))]
 public sealed class EmptyFitsPlugin : PluginBase, INotifyPropertyChanged {
     private const string SettingsKey = "EmptyFitsSettings";
-    private const string Chat = "nina-kill-empty-fits";
+    private const string PluginName = "Empty FITS Guard";
     private static readonly Settings DefaultSettings =
         new(true, RejectionAction.Report, "", false, 1, StarSensitivityEnum.Highest,
             NoiseReductionEnum.Normal, 0, 20);
@@ -79,9 +79,6 @@ public sealed class EmptyFitsPlugin : PluginBase, INotifyPropertyChanged {
     internal void Apply(Settings settings) {
         if (!settings.IsValid) {
             throw new ArgumentException("Check the minimum star count, HFR limits and destination folder.");
-        }
-        if (settings.Enabled && settings.Action == RejectionAction.Move && !Directory.Exists(settings.Destination)) {
-            throw new DirectoryNotFoundException("The selected destination folder is unavailable.");
         }
         lock (stateLock) {
             options.SetValueString(SettingsKey, JsonSerializer.Serialize(settings));
@@ -152,26 +149,23 @@ public sealed class EmptyFitsPlugin : PluginBase, INotifyPropertyChanged {
             // Deny writes and renames while decoding and staging this exact file.
             using (var source = new FileStream(frame.Path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                 var original = new FileInfo(frame.Path);
-                IRenderedImage rendered;
-                using (var fits = new FitsImage(frame.Path)) {
-                    var header = fits.ReadHeader();
-                    if (header.GetValueOrDefault("IMAGETYP") != "LIGHT") {
-                        Record(history, frame, null, "Skipped", "FITS header is not LIGHT.");
-                        return;
-                    }
-                    var (pixels, width, height) = fits.ReadPixels();
-                    var metadata = new ImageMetaData();
-                    if (double.TryParse(header.GetValueOrDefault("FOCALLEN"), CultureInfo.InvariantCulture, out double focalLength) && focalLength > 0) {
-                        metadata.Telescope.FocalLength = focalLength;
-                    }
-                    if (double.TryParse(header.GetValueOrDefault("XPIXSZ"), CultureInfo.InvariantCulture, out double pixelSize) && pixelSize > 0) {
-                        metadata.Camera.PixelSize = pixelSize;
-                    }
-                    rendered = images.CreateBaseImageData(pixels, width, height, 16, frame.Bayered, metadata).RenderImage();
-                    if (frame.Bayered && Enum.TryParse(header.GetValueOrDefault("BAYERPAT"), true, out SensorType pattern) &&
-                        pattern is SensorType.RGGB or SensorType.BGGR or SensorType.GBRG or SensorType.GRBG) {
-                        rendered = rendered.Debayer(saveLumChannel: true, bayerPattern: pattern);
-                    }
+                // N.I.N.A. loads the pixels through its Unicode-capable file
+                // API. Independently reject ambiguous or missing type cards.
+                if (!FitsImage.IsLight(source)) {
+                    Record(history, frame, null, "Skipped", "FITS header is not LIGHT.");
+                    return;
+                }
+                var image = await images.CreateFromFile(frame.Path, 16, frame.Bayered,
+                    RawConverterEnum.FREEIMAGE, token).ConfigureAwait(false);
+                if (image.Properties.Width < 16 || image.Properties.Height < 16 ||
+                        image.MetaData.Image.ImageType != "LIGHT") {
+                    Record(history, frame, null, "Skipped", "Image size or LIGHT metadata could not be verified.");
+                    return;
+                }
+                var rendered = image.RenderImage();
+                var pattern = image.MetaData.Camera.SensorType;
+                if (frame.Bayered && pattern is SensorType.RGGB or SensorType.BGGR or SensorType.GBRG or SensorType.GRBG) {
+                    rendered = rendered.Debayer(saveLumChannel: true, bayerPattern: pattern);
                 }
                 // The built-in detector expects the same auto-stretched luminance as
                 // N.I.N.A.'s imaging view. HFR still uses the original pixel array.
@@ -197,26 +191,32 @@ public sealed class EmptyFitsPlugin : PluginBase, INotifyPropertyChanged {
                     return;
                 }
                 var identity = SourceFile.ReadIdentity(source.SafeFileHandle);
+                bool StillCurrent() => !token.IsCancellationRequested &&
+                    ReferenceEquals(frame.Configuration, Volatile.Read(ref active));
+                byte[] expected = [];
                 if (settings.Action == RejectionAction.Move) {
-                    stage = RejectedFile.Stage(source, original, settings, token);
+                    stage = RejectedFile.Stage(source, original, settings, token, out expected);
                 }
 
-                // Commit an audit record before removing a file. If the machine
-                // stops between file removal and the final update, Pending remains.
+                // No UI lock spans a disk or network call. Each profile or
+                // settings change replaces the immutable configuration.
                 pending = Record(history, frame, stars, "Pending");
-                lock (stateLock) {
-                    token.ThrowIfCancellationRequested();
-                    if (ReferenceEquals(frame.Configuration, active)) {
-                        using var verifiedDestination = stage is null ? null :
-                            PublishAndProtect(ref stage, original.Name, settings.MarkDark, out destination);
-                        source.Dispose();
-                        SourceFile.DeleteIfUnchanged(frame.Path, identity);
-                        sourceRemoved = true;
+                if (StillCurrent()) {
+                    if (stage is not null) {
+                        destination = RejectedFile.Publish(stage, original.Name, settings.MarkDark);
+                        stage = null;
+                    }
+                    using var protection = destination is null ? null :
+                        await RejectedFile.ProtectAsync(destination, expected, token).ConfigureAwait(false);
+                    source.Dispose();
+                    if (StillCurrent()) {
+                        sourceRemoved = SourceFile.DeleteIfUnchanged(frame.Path, identity, StillCurrent);
                     }
                 }
             }
             if (!sourceRemoved) {
-                history.Update(pending.Value, "Skipped", detail: "The active profile or settings changed.");
+                history.Update(pending.Value, token.IsCancellationRequested ? "Cancelled" : "Skipped",
+                    destination, "Processing stopped or settings changed. Original kept.");
                 return;
             }
             history.Update(pending.Value, destination is null ? "Deleted" : "Moved", destination);
@@ -231,10 +231,10 @@ public sealed class EmptyFitsPlugin : PluginBase, INotifyPropertyChanged {
                         Record(history, frame, stars, outcome, ex.Message);
                     }
                 } catch (Exception auditError) {
-                    Logger.Error($"[{Chat}] Could not write FITS history.", auditError);
+                    Logger.Error($"[{PluginName}] Could not write FITS history.", auditError);
                 }
             } else {
-                Logger.Warning($"[{Chat}] File removal completed, but history could not be finalized for {Path.GetFileName(frame.Path)}.");
+                Logger.Warning($"[{PluginName}] File removal completed, but history could not be finalized for {Path.GetFileName(frame.Path)}.");
             }
             throw;
         } finally {
@@ -249,36 +249,16 @@ public sealed class EmptyFitsPlugin : PluginBase, INotifyPropertyChanged {
         history.Add(frame.Path, frame.SavedUtc, frame.Configuration.Profile,
             frame.Configuration.Settings, stars, outcome, detail);
 
-    private static FileStream PublishAndProtect(ref string? stage, string name, bool markDark,
-        out string destination) {
-        SourceFile.Identity stageIdentity;
-        using (var verified = File.OpenRead(stage!)) {
-            stageIdentity = SourceFile.ReadIdentity(verified.SafeFileHandle);
-        }
-        destination = RejectedFile.Publish(stage!, name, markDark);
-        stage = null;
-        var published = File.OpenRead(destination);
-        try {
-            if (!stageIdentity.Matches(SourceFile.ReadIdentity(published.SafeFileHandle))) {
-                throw new IOException("The destination file was modified after verification.");
-            }
-            return published;
-        } catch {
-            published.Dispose();
-            throw;
-        }
-    }
-
     private void ReportResult(Frame frame, int stars, string action) {
         string message = $"{Path.GetFileName(frame.Path)} · Valid stars: {stars} · {action}";
-        Logger.Info($"[{Chat}] {message}");
+        Logger.Info($"[{PluginName}] {message}");
         UpdateStatus(message);
     }
 
     private void ReportFailure(string message, Exception exception) {
         string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-        string visible = $"{message} Status: unresolved. Error time: {now}. This message was generated by the {Chat} chat.";
-        Logger.Error($"[{Chat}] {visible}", exception);
+        string visible = $"[{PluginName}] {message} ({now})";
+        Logger.Error(visible, exception);
         UpdateStatus(visible);
         var today = DateOnly.FromDateTime(DateTime.Now);
         if (lastWarning != today) {
@@ -295,5 +275,3 @@ public sealed class EmptyFitsPlugin : PluginBase, INotifyPropertyChanged {
         }));
     }
 }
-
-

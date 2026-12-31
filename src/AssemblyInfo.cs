@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 [assembly: Guid("96f846fc-6082-46fe-bef0-0cdc246f0d26")]
 [assembly: AssemblyMetadata("MinimumApplicationVersion", "3.2.0.9001")]
 [assembly: AssemblyMetadata("License", "MPL-2.0")]
-[assembly: AssemblyMetadata("LicenseURL", "https://www.mozilla.org/MPL/2.0/")]
 [assembly: AssemblyMetadata("Tags", "fits,imaging,stars,quality")]
 [assembly: AssemblyMetadata("LongDescription",
     "Analyzes saved FITS light frames using the built-in N.I.N.A. star detector. " +

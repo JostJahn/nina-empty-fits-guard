@@ -5,7 +5,7 @@ namespace NinaEmptyFits;
 /// <summary>Stages cross-volume moves and only removes a source after verification.</summary>
 internal static class RejectedFile {
     internal static string Stage(
-        FileStream source, FileInfo original, Settings settings, CancellationToken token) {
+        FileStream source, FileInfo original, Settings settings, CancellationToken token, out byte[] expected) {
         string directory = Path.GetFullPath(settings.Destination);
         if (!Directory.Exists(directory)) {
             throw new DirectoryNotFoundException("The selected destination folder is unavailable.");
@@ -17,35 +17,53 @@ internal static class RejectedFile {
 
         string stage = Path.Combine(directory, $".{Guid.NewGuid():N}.fits-part");
         try {
-            byte[] expected = CopyWithHash(source, stage, token);
-            using (var copy = File.OpenRead(stage)) {
-                if (!SHA256.HashData(copy).AsSpan().SequenceEqual(expected)) {
-                    throw new IOException("The copy does not match the source file.");
-                }
-            }
-
+            source.Position = 0;
             if (settings.MarkDark) {
-                using (var fits = new FitsImage(stage, writable: true)) {
+                // Edit a private copy. The digest must cover the final DARK
+                // header, not the LIGHT header of the camera file.
+                using var scratch = FitsPath.Copy(source, token);
+                using (var fits = new FitsImage(scratch.Name, writable: true)) {
                     fits.MarkDark();
                 }
-                using (var fits = new FitsImage(stage)) {
-                    fits.VerifyDark();
-                }
-                using var durable = new FileStream(stage, FileMode.Open, FileAccess.Write);
-                durable.Flush(flushToDisk: true);
+                using (var fits = new FitsImage(scratch.Name)) fits.VerifyDark();
+                using var edited = File.OpenRead(scratch.Name);
+                expected = CopyWithHash(edited, stage, token);
+            } else {
+                expected = CopyWithHash(source, stage, token);
             }
-
-            File.SetCreationTimeUtc(stage, original.CreationTimeUtc);
-            File.SetLastWriteTimeUtc(stage, original.LastWriteTimeUtc);
-            var copyInfo = new FileInfo(stage);
-            if (copyInfo.CreationTimeUtc != original.CreationTimeUtc ||
-                copyInfo.LastWriteTimeUtc != original.LastWriteTimeUtc) {
-                throw new IOException("The destination could not preserve the FITS timestamps.");
-            }
+            // FAT and SMB can round timestamps or reject attribute writes.
+            TrySetTime(() => File.SetCreationTimeUtc(stage, original.CreationTimeUtc));
+            TrySetTime(() => File.SetLastWriteTimeUtc(stage, original.LastWriteTimeUtc));
             token.ThrowIfCancellationRequested();
             return stage;
         } catch {
             File.Delete(stage);
+            throw;
+        }
+    }
+
+    private static void TrySetTime(Action apply) {
+        try {
+            apply();
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                or NotSupportedException or ArgumentOutOfRangeException) {
+            NINA.Core.Utility.Logger.Warning("[Empty FITS Guard] Could not preserve a destination timestamp: " + ex.Message);
+        }
+    }
+
+    // Keep the published copy protected from writes and renames until
+    // removal of the verified original has completed.
+    internal static async Task<FileStream> ProtectAsync(string destination,
+            byte[] expected, CancellationToken token) {
+        var file = File.OpenRead(destination);
+        try {
+            var actual = await SHA256.HashDataAsync(file, token).ConfigureAwait(false);
+            if (!actual.AsSpan().SequenceEqual(expected)) {
+                throw new IOException("Destination verification failed. The original was kept.");
+            }
+            return file;
+        } catch {
+            file.Dispose();
             throw;
         }
     }

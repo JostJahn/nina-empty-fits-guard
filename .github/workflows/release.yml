@@ -1,0 +1,46 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Build, check provenance and package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build src/NinaEmptyFits.csproj -c Release -p:ContinuousIntegrationBuild=true "-p:SourceRevisionId=$env:GITHUB_SHA"
+          $version = ([xml](Get-Content src/NinaEmptyFits.csproj -Raw)).Project.PropertyGroup.Version
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Expected a four-part version' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag mismatch' }
+          $dll = Get-Item src/bin/Release/net8.0-windows/NinaEmptyFits.dll
+          $product = $dll.VersionInfo.ProductVersion
+          if ($dll.VersionInfo.FileVersion -ne $version -or
+              [Reflection.AssemblyName]::GetAssemblyName($dll.FullName).Version.ToString() -ne $version -or
+              $product -ne "$version+$env:GITHUB_SHA") { throw "Invalid version $product" }
+          New-Item EmptyFitsGuard -ItemType Directory
+          Copy-Item $dll.FullName,README.md,LICENSE EmptyFitsGuard
+          $zip = "EmptyFitsGuard-$version.zip"
+          Compress-Archive EmptyFitsGuard $zip
+          Get-FileHash $dll.FullName,$zip | Format-List
+      - name: Publish the tagged build
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = Get-Item EmptyFitsGuard-*.zip
+          gh release create $env:GITHUB_REF_NAME EmptyFitsGuard/NinaEmptyFits.dll $zip.Name --verify-tag --title "Empty FITS Guard $($env:GITHUB_REF_NAME)" --notes-file RELEASE.md

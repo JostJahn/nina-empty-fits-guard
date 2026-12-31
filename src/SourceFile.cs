@@ -50,7 +50,7 @@ internal static class SourceFile {
         return identity;
     }
 
-    internal static void DeleteIfUnchanged(string path, Identity expected) {
+    internal static bool DeleteIfUnchanged(string path, Identity expected, Func<bool>? stillCurrent = null) {
         const uint delete = 0x00010000;
         const uint readAttributes = 0x80;
         const int fileDispositionInfo = 4;
@@ -63,10 +63,14 @@ internal static class SourceFile {
         if (!expected.Matches(ReadIdentity(handle))) {
             throw new IOException("The source file was replaced or modified after analysis.");
         }
+        // Opening and checking a network file may take time. Commit only
+        // if the worker still has permission for this exact configuration.
+        if (stillCurrent is not null && !stillCurrent()) return false;
         byte deleteOnClose = 1;
         if (!SetFileInformationByHandle(handle, fileDispositionInfo, ref deleteOnClose, sizeof(byte))) {
             throw new IOException("The source file could not be deleted.",
                 new Win32Exception(Marshal.GetLastWin32Error()));
         }
+        return true;
     }
 }

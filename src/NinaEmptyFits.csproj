@@ -9,11 +9,14 @@
     <Product>Empty FITS Guard</Product>
     <Company>Jost Jahn</Company>
     <Description>Checks saved FITS light frames for stars.</Description>
-    <Version>0.1.2</Version>
-    <AssemblyVersion>0.1.2.2</AssemblyVersion>
-    <FileVersion>0.1.2.2</FileVersion>
+    <Version>0.1.3.0</Version>
+    <AssemblyVersion>0.1.3.0</AssemblyVersion>
+    <FileVersion>0.1.3.0</FileVersion>
+    <RepositoryUrl>https://github.com/JostJahn/nina-empty-fits-guard</RepositoryUrl>
+    <IncludeSourceRevisionInInformationalVersion>true</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="LicenseURL" Value="$(RepositoryUrl)/blob/v$(Version)/LICENSE" />
     <PackageReference Include="NINA.Plugin" Version="3.2.0.9001" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+using System.Text;
 using System.Runtime.InteropServices;
 using NINA.Image.FileFormat.FITS;
 using static NINA.Image.FileFormat.FITS.CfitsioNative;
@@ -20,9 +20,36 @@ internal sealed class FitsImage : IDisposable {
     private static extern int GetImageParameters(IntPtr file, int maximumAxes, out BITPIX bitPix,
         out int axes, [Out] int[] sizes, ref int status);
 
+    // Check exactly one IMAGETYP on the primary image or the first
+    // image extension of a N.I.N.A. tile-compressed FITS file. No
+    // filename ever crosses the native boundary for this check.
+    internal static bool IsLight(Stream source) {
+        byte[] block = new byte[2880];
+        for (int hdu = 0; hdu < 2; hdu++) {
+            bool empty = false;
+            string? type = null;
+            bool end = false;
+            while (!end) {
+                source.ReadExactly(block);
+                for (int offset = 0; offset < block.Length; offset += 80) {
+                    string key = Encoding.ASCII.GetString(block, offset, 8).TrimEnd();
+                    if (key == "END") { end = true; break; }
+                    if (key is not ("NAXIS" or "IMAGETYP")) continue;
+                    if (block[offset + 8] != '=') return false;
+                    string value = Encoding.ASCII.GetString(block, offset + 10, 70)
+                        .Split('/')[0].Trim().Trim((char)39).Trim();
+                    if (key == "NAXIS") empty = value == "0";
+                    else if (type is not null) return false;
+                    else type = value;
+                }
+            }
+            if (!empty) return type == "LIGHT";
+            if (type is not null && type != "LIGHT") return false;
+        }
+        return false;
+    }
+
     internal FitsImage(string path, bool writable = false) {
-        // Initialize N.I.N.A.'s native loader before calling additional CFITSIO functions.
-        RuntimeHelpers.RunClassConstructor(typeof(CfitsioNative).TypeHandle);
         int status = 0;
         OpenDisk(out handle, path, writable ? IOMODE.READWRITE : IOMODE.READONLY, ref status);
         CheckStatus("Open FITS", status);
@@ -96,6 +123,3 @@ internal sealed class FitsImage : IDisposable {
         CheckStatus("Close FITS", status);
     }
 }
-
-
-
